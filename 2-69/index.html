@@ -476,7 +476,7 @@ const MAP = {loginForm:'tForm',loginBtn:'tBtn',loginMsg:'tMsg',dashScreen:'tDash
 const $ = id => document.getElementById(MAP[id] || id);
 const ICON = {overview:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>', course:'<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5a2 2 0 012-2h14v16H6a2 2 0 00-2 2zm0 0a2 2 0 002 2h14"/></svg>'};
 let shown = '';
-let token = '', db = null, view = 'overview', search = '', riskOnly = false;
+let token = '', db = null, view = 'overview', search = '', riskOnly = false, byAssign = false;
 const dirty = new Map();   // "assignmentId|studentId" -> ค่าที่ยังไม่บันทึก
 
 const toast = (text, bad) => { const t = $('toast'); t.textContent = text; t.className = bad ? 'err' : ''; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000); };
@@ -547,7 +547,7 @@ function animate(){
 // หลังบันทึก/ลบงาน ไม่เล่นการเคลื่อนไหวซ้ำ
 function go(v){
   if (dirty.size && !confirm('มีคะแนนที่ยังไม่บันทึก ทิ้งการแก้ไขหรือไม่?')) return;
-  dirty.clear(); view = v; search = ''; riskOnly = false; render();
+  dirty.clear(); view = v; search = ''; riskOnly = false; byAssign = false; render();
 }
 
 function renderOverview(){
@@ -571,6 +571,7 @@ function renderOverview(){
 }
 
 function renderCourse(){
+  if (byAssign) return renderByAssignment();
   const c = db.courses.find(x => x.courseId === view), st = stats(view), m = scoreMap();
   $('title').textContent = c.nameEN;
   $('main').innerHTML = `
@@ -585,6 +586,7 @@ function renderCourse(){
       <button class="btn solid" id="addA">＋ สั่งงานใหม่</button>
       <button class="btn" id="addS">เพิ่มรายชื่อ</button>
       <button class="filter-toggle${riskOnly ? ' active' : ''}" id="risk">ควรติดตาม (${st.risk})</button>
+      <button class="btn" id="byA">ตามชิ้นงาน</button>
       <button class="btn" id="grade">ตัดเกรด</button>
       <button class="btn" id="csv">CSV</button>
     </div>
@@ -607,6 +609,7 @@ function renderCourse(){
   $('addA').onclick = () => assignmentForm();
   $('addS').onclick = importForm;
   $('grade').onclick = gradeForm;
+  $('byA').onclick = () => { byAssign = true; renderCourse(); };
   $('csv').onclick = exportCsv;
   $('save').onclick = saveScores;
   $('undo').onclick = () => { dirty.clear(); renderCourse(); };
@@ -635,6 +638,27 @@ function renderCourse(){
   });
   applyFilter();
 }
+/* มุมมองตามชิ้นงาน: แยกคนที่มีคะแนนแล้วกับคนที่ยังไม่มี (ระบบไม่ได้เก็บไฟล์งาน ใช้คะแนนเป็นสถานะ) */
+function renderByAssignment(){
+  const st = stats(view), m = scoreMap();
+  const cards = st.assignments.map(a => {
+    const list = st.rows.map(r => ({r, v: m[a.assignmentId + '|' + r.studentId]}));
+    const done = list.filter(x => x.v !== undefined), todo = list.filter(x => x.v === undefined);
+    const line = x => `<div class="dline"><span>${esc(x.r.no)}. ${esc(x.r.name)}</span>${x.v === undefined ? '' : `<span class="mono">${esc(x.v)} / ${esc(a.maxScore)}</span>`}</div>`;
+    return `<div class="glass big-card">
+      <div class="head"><h3 class="display">${esc(a.name)} <span class="amax">เต็ม ${esc(a.maxScore)} · ${esc(thDate(a.date))}${a.visible === 'FALSE' ? ' · ซ่อนอยู่' : ''}</span></h3></div>
+      <div class="dline"><b>มีคะแนนแล้ว ${done.length} คน</b></div>${done.map(line).join('') || '<div class="dnone">ยังไม่มี</div>'}
+      <div class="dline" style="margin-top:10px"><b>ยังไม่มีคะแนน ${todo.length} คน</b></div>${todo.map(line).join('') || '<div class="dnone">ครบทุกคนแล้ว</div>'}
+    </div>`;
+  }).join('') || '<div class="empty-state glass">ยังไม่มีชิ้นงานในวิชานี้</div>';
+  $('title').textContent = db.courses.find(x => x.courseId === view).nameEN;
+  $('main').innerHTML = `
+    <div class="toolbar"><button class="btn solid" id="backT">← กลับเป็นตาราง</button></div>
+    <p class="dnone" style="margin-bottom:14px">ระบบไม่ได้เก็บไฟล์งานที่นักศึกษาส่ง จึงถือว่า "มีคะแนนแล้ว" คือส่งงานแล้ว</p>
+    ${cards}`;
+  $('backT').onclick = () => { byAssign = false; renderCourse(); };
+}
+
 const column = input => { const aid = input.dataset.k.split('|')[0]; return [...$('main').querySelectorAll('tr.row')].filter(tr => tr.style.display !== 'none').map(tr => [...tr.querySelectorAll('.score')].find(x => x.dataset.k.split('|')[0] === aid)); };
 function applyFilter(){
   const q = search.trim().toLowerCase();
